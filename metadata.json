@@ -1,0 +1,6 @@
+{
+  "name": "ReplyFlow AI",
+  "description": "AI-powered social media comment auto-reply engine and A-to-Z creator studio powered by Google's Gemini 4 Hydrogen.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

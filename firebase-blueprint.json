@@ -1,0 +1,331 @@
+{
+  "entities": {
+    "CreatorProfile": {
+      "title": "CreatorProfile",
+      "description": "Brand voice, language, and AI auto-reply preferences for a creator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "creatorName": { "type": "string", "description": "Display name or channel name." },
+        "niche": { "type": "string", "description": "Creator niche or page category." },
+        "defaultLanguage": {
+          "type": "string",
+          "enum": ["BENGALI", "ENGLISH", "BILINGUAL", "AUTO_DETECT"],
+          "description": "Preferred reply language mode."
+        },
+        "defaultTone": {
+          "type": "string",
+          "enum": ["FRIENDLY", "PROFESSIONAL", "WITTY", "SALES", "EMPATHETIC"],
+          "description": "Preferred AI reply tone."
+        },
+        "brandInstructions": { "type": "string", "description": "Custom persona instructions for AI replies." },
+        "autoReplyEnabled": { "type": "boolean", "description": "Whether batch auto-reply is enabled." },
+        "spamFilterEnabled": { "type": "boolean", "description": "Whether spam comments should be flagged." },
+        "signature": { "type": "string", "description": "Optional sign-off signature." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "creatorName",
+        "niche",
+        "defaultLanguage",
+        "defaultTone",
+        "brandInstructions",
+        "autoReplyEnabled",
+        "spamFilterEnabled",
+        "signature",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SocialPost": {
+      "title": "SocialPost",
+      "description": "A social media video, reel, or post tracked for comment replies.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Video or post title." },
+        "platform": {
+          "type": "string",
+          "enum": ["FACEBOOK", "INSTAGRAM", "YOUTUBE", "TIKTOK", "ALL"],
+          "description": "Social media platform."
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["REEL_VIDEO", "LONG_VIDEO", "PHOTO_POST", "TEXT_POST"],
+          "description": "Type of social media post."
+        },
+        "caption": { "type": "string", "description": "Post caption or description." },
+        "videoContext": { "type": "string", "description": "Product details, price, or video facts for accurate AI replies." },
+        "totalComments": { "type": "integer", "description": "Total tracked comments." },
+        "repliedCount": { "type": "integer", "description": "Comments with generated or sent replies." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "title",
+        "platform",
+        "mediaType",
+        "caption",
+        "videoContext",
+        "totalComments",
+        "repliedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "A viewer comment on a social media post/video along with AI classification and reply.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "postId": { "type": "string", "description": "Parent SocialPost document ID." },
+        "authorName": { "type": "string", "description": "Commenter display name or handle." },
+        "commentText": { "type": "string", "description": "Comment body text." },
+        "aiReply": { "type": "string", "description": "Generated AI reply tailored to the comment." },
+        "sentiment": {
+          "type": "string",
+          "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE", "SPAM", "PENDING"],
+          "description": "Detected sentiment."
+        },
+        "intent": {
+          "type": "string",
+          "enum": ["PRAISE", "QUESTION", "PRICE_ORDER", "FEEDBACK", "SUPPORT", "SPAM", "GENERAL"],
+          "description": "Detected commenter intent."
+        },
+        "detectedLanguage": { "type": "string", "description": "Detected comment language." },
+        "replyStatus": {
+          "type": "string",
+          "enum": ["PENDING", "DRAFTED", "REPLIED", "SKIPPED"],
+          "description": "Reply lifecycle status."
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "postId",
+        "authorName",
+        "commentText",
+        "aiReply",
+        "sentiment",
+        "intent",
+        "detectedLanguage",
+        "replyStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReplyRule": {
+      "title": "ReplyRule",
+      "description": "Custom keyword and intent rule guiding AI comment replies.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Rule title." },
+        "triggerKeywords": { "type": "string", "description": "Comma-separated trigger keywords or phrases." },
+        "replyGuidance": { "type": "string", "description": "Instruction or template guidance for matching comments." },
+        "tone": {
+          "type": "string",
+          "enum": ["FRIENDLY", "PROFESSIONAL", "WITTY", "SALES", "EMPATHETIC"],
+          "description": "Tone override for this rule."
+        },
+        "active": { "type": "boolean", "description": "Whether the rule is active." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "name",
+        "triggerKeywords",
+        "replyGuidance",
+        "tone",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AssistantMessage": {
+      "title": "AssistantMessage",
+      "description": "Multi-turn A-to-Z AI creator assistant conversation message.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "role": { "type": "string", "enum": ["USER", "MODEL"], "description": "Message sender role." },
+        "content": { "type": "string", "description": "Message text content." },
+        "toolCategory": {
+          "type": "string",
+          "enum": ["GENERAL", "SCRIPT", "CAPTION", "REPLY_STRATEGY", "TRANSLATE", "VISION"],
+          "description": "Creator studio tool category."
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "role", "content", "toolCategory", "createdAt", "updatedAt"]
+    },
+    "ConnectedAccount": {
+      "title": "ConnectedAccount",
+      "description": "A connected Facebook Page, Instagram Business, WhatsApp Cloud API, or TikTok account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "platform": {
+          "type": "string",
+          "enum": ["FACEBOOK_PAGE", "INSTAGRAM", "WHATSAPP", "TIKTOK"],
+          "description": "Connected platform."
+        },
+        "accountName": { "type": "string", "description": "Page or account display name." },
+        "externalAccountId": { "type": "string", "description": "Page ID, Phone Number ID, or handle." },
+        "accessToken": { "type": "string", "description": "Permanent or long-lived API token." },
+        "tokenType": {
+          "type": "string",
+          "enum": ["PERMANENT", "LONG_LIVED", "MANUAL"],
+          "description": "Token durability classification."
+        },
+        "active": { "type": "boolean", "description": "Whether Auto-Pilot monitors this account." },
+        "autoLikeEnabled": { "type": "boolean", "description": "Whether comments should be liked automatically." },
+        "autoReplyEnabled": { "type": "boolean", "description": "Whether comments should be replied automatically." },
+        "lastSyncedAtMillis": { "type": "integer", "description": "Epoch millis of last sync." },
+        "totalRepliesSent": { "type": "integer", "description": "Total replies sent on this account." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "platform",
+        "accountName",
+        "externalAccountId",
+        "accessToken",
+        "tokenType",
+        "active",
+        "autoLikeEnabled",
+        "autoReplyEnabled",
+        "lastSyncedAtMillis",
+        "totalRepliesSent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QueuedVideo": {
+      "title": "QueuedVideo",
+      "description": "Scheduled video queued for one-per-day duplicate-free auto-upload.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "orderIndex": { "type": "integer", "description": "1-based queue sequence number." },
+        "title": { "type": "string", "description": "Video title." },
+        "caption": { "type": "string", "description": "Video description or caption." },
+        "videoUri": { "type": "string", "description": "Persistable SAF content URI for the video." },
+        "targetAccountId": { "type": "string", "description": "ConnectedAccount document ID." },
+        "targetAccountName": { "type": "string", "description": "Target Page or account name." },
+        "scheduledHour": { "type": "integer", "description": "Daily upload hour (0-23)." },
+        "scheduledMinute": { "type": "integer", "description": "Daily upload minute (0-59)." },
+        "status": {
+          "type": "string",
+          "enum": ["QUEUED", "UPLOADING", "UPLOADED", "FAILED"],
+          "description": "Upload lifecycle status preventing duplicates."
+        },
+        "uploadedPostId": { "type": "string", "description": "Returned Meta post/video ID." },
+        "uploadedDateKey": { "type": "string", "description": "Date key yyyy-MM-dd when uploaded." },
+        "errorNote": { "type": "string", "description": "Failure reason if upload failed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "orderIndex",
+        "title",
+        "caption",
+        "videoUri",
+        "targetAccountId",
+        "targetAccountName",
+        "scheduledHour",
+        "scheduledMinute",
+        "status",
+        "uploadedPostId",
+        "uploadedDateKey",
+        "errorNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Timestamped audit record of every AI auto-like, comment reply, WhatsApp reply, and video upload.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "accountName": { "type": "string", "description": "Page or account name." },
+        "platform": { "type": "string", "description": "Platform identifier." },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "COMMENT_LIKED_REPLIED",
+            "NEGATIVE_COMMENT_REPLIED",
+            "COMMENT_SKIPPED",
+            "VIDEO_UPLOADED",
+            "WHATSAPP_REPLIED",
+            "AUTOPILOT_CYCLE",
+            "ERROR"
+          ],
+          "description": "Action type performed by Auto-Pilot."
+        },
+        "targetAuthor": { "type": "string", "description": "Commenter or contact name." },
+        "incomingText": { "type": "string", "description": "Incoming comment or message text." },
+        "outgoingText": { "type": "string", "description": "Reply or upload summary." },
+        "externalRefId": { "type": "string", "description": "External comment/message/post ID for deduplication." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "accountName",
+        "platform",
+        "actionType",
+        "targetAuthor",
+        "incomingText",
+        "outgoingText",
+        "externalRefId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/CreatorProfile" },
+      "description": "Creator brand voice and auto-reply settings scoped to the signed-in user."
+    },
+    "/users/{userId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/SocialPost" },
+      "description": "Social media posts and videos managed by the user."
+    },
+    "/users/{userId}/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Viewer comments and AI-generated replies under a user's post."
+    },
+    "/users/{userId}/rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/ReplyRule" },
+      "description": "Custom auto-reply rules configured by the user."
+    },
+    "/users/{userId}/assistant_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AssistantMessage" },
+      "description": "A-to-Z AI assistant chat history scoped to the user."
+    },
+    "/users/{userId}/connected_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/ConnectedAccount" },
+      "description": "Connected social media Pages and API credentials."
+    },
+    "/users/{userId}/video_queue/{videoId}": {
+      "schema": { "$ref": "#/entities/QueuedVideo" },
+      "description": "Scheduled daily video queue items."
+    },
+    "/users/{userId}/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Chronological Auto-Pilot activity and audit logs."
+    }
+  }
+}
