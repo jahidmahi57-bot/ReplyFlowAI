@@ -80,6 +80,7 @@ import com.example.ui.screens.StudioScreen
 import com.example.ui.screens.VideoQueueScreen
 import com.example.ui.theme.ReplyFlowTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -159,18 +160,29 @@ fun AppContent() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    val firebaseReady = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty() || runCatching {
+            FirebaseApp.initializeApp(context) != null
+        }.getOrDefault(false)
+    }
+    var currentUser by remember {
+        mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
     }
 
-    LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            Firebase.auth.addAuthStateListener(listener)
+            onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        }
+    }
+
+    LaunchedEffect(firebaseReady) {
+        if (firebaseReady && Firebase.auth.currentUser == null) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
