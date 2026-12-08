@@ -1,17 +1,30 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ScheduleSend
 import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
@@ -24,6 +37,7 @@ import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -31,7 +45,12 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +82,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.ai.configureAppCheck
+import com.example.auth.FirebaseRuntimeConfig
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.signOut
 import com.example.data.CreatorRepository
@@ -70,7 +90,11 @@ import com.example.data.GeminiAiRepository
 import com.example.data.MetaGraphClient
 import com.example.model.UiState
 import com.example.service.AutoPilotEngine
+import com.example.service.AutoPilotForegroundService
 import com.example.ui.ReplyFlowViewModel
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.RoseAlert
 import com.example.ui.screens.AssistantScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.AutoPilotHubScreen
@@ -80,7 +104,6 @@ import com.example.ui.screens.StudioScreen
 import com.example.ui.screens.VideoQueueScreen
 import com.example.ui.theme.ReplyFlowTheme
 import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -160,10 +183,8 @@ fun AppContent() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val firebaseReady = remember(context) {
-        FirebaseApp.getApps(context).isNotEmpty() || runCatching {
-            FirebaseApp.initializeApp(context) != null
-        }.getOrDefault(false)
+    var firebaseReady by remember(context) {
+        mutableStateOf(FirebaseRuntimeConfig.ensureInitialized(context))
     }
     var currentUser by remember {
         mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
@@ -196,6 +217,13 @@ fun AppContent() {
     val user = currentUser
     if (user == null) {
         AuthScreen(
+            firebaseReady = firebaseReady,
+            onFirebaseConfigured = {
+                firebaseReady = FirebaseRuntimeConfig.ensureInitialized(context)
+                if (firebaseReady) {
+                    currentUser = Firebase.auth.currentUser
+                }
+            },
             onAuthSuccess = { currentUser = Firebase.auth.currentUser }
         )
     } else {
@@ -267,8 +295,35 @@ private fun AuthenticatedReplyFlowApp(
     val currentDestination = backStackEntry?.destination
     val isDetailRoute = currentDestination?.route == ROUTE_POST_DETAIL
 
+    val appContext = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        AutoPilotForegroundService.start(appContext)
+    }
+
+    val toggleCornerAutoPilot: (Boolean) -> Unit = { turnOn ->
+        if (turnOn) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    AutoPilotForegroundService.start(appContext)
+                } else {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } else {
+                AutoPilotForegroundService.start(appContext)
+            }
+        } else {
+            AutoPilotForegroundService.stop(appContext)
+        }
+    }
 
     LaunchedEffect(aiState.errorMessage, aiState.statusBanner) {
         val msg = aiState.errorMessage ?: aiState.statusBanner
@@ -284,6 +339,94 @@ private fun AuthenticatedReplyFlowApp(
         Scaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                if (!isDetailRoute) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "ReplyFlow AI",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Surface(
+                                        color = when {
+                                            !isOnline -> RoseAlert
+                                            runtimeState.isRunning -> EmeraldSuccess
+                                            else -> AmberGold
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier.size(7.dp)
+                                    ) {}
+                                    Text(
+                                        text = when {
+                                            !isOnline -> "Offline"
+                                            runtimeState.isRunning -> "24/7 Unlimited"
+                                            else -> "Standby"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (runtimeState.isRunning && isOnline) {
+                                            EmeraldSuccess
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = if (runtimeState.isRunning) {
+                                    EmeraldSuccess.copy(alpha = 0.14f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                },
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (runtimeState.isRunning) "ON" else "OFF",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (runtimeState.isRunning) {
+                                            EmeraldSuccess
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Switch(
+                                        checked = runtimeState.isRunning,
+                                        onCheckedChange = toggleCornerAutoPilot,
+                                        enabled = isOnline || runtimeState.isRunning,
+                                        modifier = Modifier
+                                            .scale(0.82f)
+                                            .testTag("corner_autopilot_switch")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             bottomBar = {
                 if (!useRail && !isDetailRoute) {
                     NavigationBar {
@@ -375,9 +518,12 @@ private fun AuthenticatedReplyFlowApp(
                                 onDiscoverPages = viewModel::discoverAndSaveFacebookPages,
                                 onAddManualAccount = viewModel::addManualConnectedAccount,
                                 onToggleAccountFlags = viewModel::toggleAccountFlags,
+                                onActivateAllChannels = viewModel::enableAllConnectedAccounts,
                                 onDeleteAccount = viewModel::deleteConnectedAccount,
                                 onSyncNow = viewModel::runAutoPilotSyncNow,
                                 onSendWhatsAppReply = viewModel::sendWhatsAppAiReply,
+                                onDraftPostWithAi = viewModel::draftPagePostWithAi,
+                                onPublishPagePost = viewModel::publishPagePostNow,
                                 onOpenAssistant = {
                                     navController.navigate(ROUTE_ASSISTANT) {
                                         popUpTo(navController.graph.findStartDestination().id) {
@@ -387,7 +533,7 @@ private fun AuthenticatedReplyFlowApp(
                                         restoreState = true
                                     }
                                 },
-                                modifier = Modifier.statusBarsPadding()
+                                modifier = Modifier
                             )
                         }
 
@@ -405,7 +551,7 @@ private fun AuthenticatedReplyFlowApp(
                                 onShowMessage = { msg ->
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
-                                modifier = Modifier.statusBarsPadding()
+                                modifier = Modifier
                             )
                         }
 
@@ -434,7 +580,7 @@ private fun AuthenticatedReplyFlowApp(
                                         restoreState = true
                                     }
                                 },
-                                modifier = Modifier.statusBarsPadding()
+                                modifier = Modifier
                             )
                         }
 
@@ -480,7 +626,7 @@ private fun AuthenticatedReplyFlowApp(
                                 onShowMessage = { msg ->
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 },
-                                modifier = Modifier.statusBarsPadding()
+                                modifier = Modifier
                             )
                         }
 
@@ -494,7 +640,7 @@ private fun AuthenticatedReplyFlowApp(
                                 onToggleRule = viewModel::toggleRuleActive,
                                 onDeleteRule = viewModel::deleteRule,
                                 onSignOut = onSignOut,
-                                modifier = Modifier.statusBarsPadding()
+                                modifier = Modifier
                             )
                         }
                     }

@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -365,13 +366,42 @@ class ReplyFlowViewModel(
         accountId: String,
         active: Boolean? = null,
         autoLikeEnabled: Boolean? = null,
-        autoReplyEnabled: Boolean? = null
+        autoReplyEnabled: Boolean? = null,
+        messengerReplyEnabled: Boolean? = null,
+        autoPostEnabled: Boolean? = null
     ) {
         viewModelScope.launch {
-            repository.toggleAccountFlags(currentUserId, accountId, active, autoLikeEnabled, autoReplyEnabled)
-                .onFailure { err ->
-                    _aiState.update { it.copy(errorMessage = err.localizedMessage ?: "Update failed.") }
+            repository.toggleAccountFlags(
+                userId = currentUserId,
+                accountId = accountId,
+                active = active,
+                autoLikeEnabled = autoLikeEnabled,
+                autoReplyEnabled = autoReplyEnabled,
+                messengerReplyEnabled = messengerReplyEnabled,
+                autoPostEnabled = autoPostEnabled
+            ).onFailure { err ->
+                _aiState.update { it.copy(errorMessage = err.localizedMessage ?: "Update failed.") }
+            }
+        }
+    }
+
+    fun enableAllConnectedAccounts(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val accounts = (connectedAccountsState.value as? UiState.Success)?.data.orEmpty()
+            var updated = 0
+            for (acc in accounts) {
+                if (!acc.active) {
+                    repository.toggleAccountFlags(
+                        userId = currentUserId,
+                        accountId = acc.id,
+                        active = true
+                    ).onSuccess { updated++ }
                 }
+            }
+            if (updated > 0) {
+                _aiState.update { it.copy(statusBanner = "Activated $updated account(s) for 24/7 automation.") }
+            }
+            onDone()
         }
     }
 
@@ -452,6 +482,96 @@ class ReplyFlowViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "WhatsApp reply failed", e)
                 _aiState.update { it.copy(errorMessage = e.localizedMessage ?: "WhatsApp send failed.") }
+            } finally {
+                _aiState.update { it.copy(isAutomationBusy = false) }
+            }
+        }
+    }
+
+    fun draftPagePostWithAi(
+        accountName: String,
+        topic: String,
+        onDraftReady: (String) -> Unit
+    ) {
+        if (!requireOnlineOrReport()) return
+        if (topic.isBlank()) {
+            _aiState.update { it.copy(errorMessage = "Enter a topic for AI post writing.") }
+            return
+        }
+        viewModelScope.launch {
+            _aiState.update { it.copy(isAutomationBusy = true, errorMessage = null) }
+            try {
+                val profile = (profileState.value as? UiState.Success)?.data
+                val draft = aiRepository.generatePagePostText(
+                    pageName = accountName,
+                    topic = topic,
+                    profile = profile
+                )
+                if (draft.isNotBlank()) {
+                    onDraftReady(draft)
+                } else {
+                    _aiState.update { it.copy(errorMessage = "AI returned an empty post draft.") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI post draft failed", e)
+                _aiState.update { it.copy(errorMessage = formatAiError(e)) }
+            } finally {
+                _aiState.update { it.copy(isAutomationBusy = false) }
+            }
+        }
+    }
+
+    fun publishPagePostNow(
+        account: ConnectedAccount,
+        postMessage: String,
+        linkUrl: String,
+        imageUri: Uri?,
+        onComplete: () -> Unit = {}
+    ) {
+        if (!requireOnlineOrReport()) return
+        if (postMessage.isBlank() && imageUri == null) {
+            _aiState.update { it.copy(errorMessage = "Enter post text or attach a photo.") }
+            return
+        }
+        viewModelScope.launch {
+            _aiState.update { it.copy(isAutomationBusy = true, errorMessage = null) }
+            try {
+                val publishedId = if (imageUri != null) {
+                    metaClient.publishPagePhotoPost(
+                        context = appContext,
+                        pageId = account.externalAccountId,
+                        pageAccessToken = account.accessToken,
+                        imageUri = imageUri,
+                        caption = postMessage
+                    )
+                } else {
+                    metaClient.publishPageTextPost(
+                        pageId = account.externalAccountId,
+                        pageAccessToken = account.accessToken,
+                        message = postMessage,
+                        linkUrl = linkUrl
+                    )
+                }
+                repository.logActivity(
+                    userId = currentUserId,
+                    accountName = account.accountName,
+                    platform = account.platform,
+                    actionType = ActivityActionType.POST_PUBLISHED,
+                    targetAuthor = if (imageUri != null) "Photo Post" else "Page Post",
+                    incomingText = postMessage.take(160).ifBlank { "Photo post" },
+                    outgoingText = "Published to ${account.accountName} (Post ID: $publishedId)",
+                    externalRefId = publishedId
+                )
+                repository.recordAccountSyncStats(currentUserId, account.id, 0L)
+                _aiState.update { it.copy(statusBanner = "Published post to ${account.accountName}!") }
+                onComplete()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Page post publish failed", e)
+                _aiState.update { it.copy(errorMessage = e.localizedMessage ?: "Failed to publish post.") }
             } finally {
                 _aiState.update { it.copy(isAutomationBusy = false) }
             }

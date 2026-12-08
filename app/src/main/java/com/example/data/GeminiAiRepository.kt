@@ -373,6 +373,89 @@ class GeminiAiRepository {
         }
     }
 
+    suspend fun generateMessengerReply(
+        pageName: String,
+        senderName: String,
+        incomingMessage: String,
+        profile: CreatorProfile?,
+        activeRules: List<ReplyRule>
+    ): String {
+        val lang = ReplyLanguage.fromRaw(profile?.defaultLanguage ?: ReplyLanguage.AUTO_DETECT.name)
+        val tone = ReplyTone.fromRaw(profile?.defaultTone ?: ReplyTone.FRIENDLY.name)
+        val rulesBlock = if (activeRules.isEmpty()) "None." else activeRules.joinToString("\n") {
+            "- '${it.name}' (${it.triggerKeywords}): ${it.replyGuidance}"
+        }
+        val prompt = buildString {
+            appendLine("You are replying on Facebook Messenger inbox for Page '$pageName' like a real human admin.")
+            appendLine("Sender Name: $senderName")
+            appendLine("Incoming Message: $incomingMessage")
+            appendLine("Language: ${lang.label} | Tone: ${tone.label}")
+            if (!profile?.brandInstructions.isNullOrBlank()) {
+                appendLine("Brand Instructions: ${profile.brandInstructions}")
+            }
+            appendLine("Rules:\n$rulesBlock")
+            appendLine("Write a concise, polite, natural 1-3 sentence human reply matching the sender's language.")
+        }
+        val primary = Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = generationConfig {
+                maxOutputTokens = 1024
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            }
+        )
+        val fallback = Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = generationConfig {
+                maxOutputTokens = 1024
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+            }
+        )
+        return runWithFallback(primary, fallback) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buf.append(delta)
+            }
+            buf.toString().trim()
+        }
+    }
+
+    suspend fun generatePagePostText(
+        pageName: String,
+        topic: String,
+        profile: CreatorProfile?
+    ): String {
+        val prompt = buildString {
+            appendLine("Write an engaging, ready-to-publish Facebook Page post for '$pageName'.")
+            appendLine("Topic / Offer: $topic")
+            if (!profile?.niche.isNullOrBlank()) appendLine("Niche: ${profile.niche}")
+            if (!profile?.brandInstructions.isNullOrBlank()) appendLine("Brand Voice: ${profile.brandInstructions}")
+            appendLine("Keep it crisp, natural, with a strong hook and call-to-action. Output only the post text.")
+        }
+        val primary = Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = generationConfig {
+                maxOutputTokens = 1024
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            }
+        )
+        val fallback = Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = generationConfig {
+                maxOutputTokens = 1024
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+            }
+        )
+        return runWithFallback(primary, fallback) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) buf.append(delta)
+            }
+            buf.toString().trim()
+        }
+    }
+
     private suspend fun executeStructuredReply(promptContent: Content): GeneratedCommentReply {
         val jsonString = runWithFallback(primaryCommentModel, fallbackCommentModel) { model ->
             val buffer = StringBuilder()

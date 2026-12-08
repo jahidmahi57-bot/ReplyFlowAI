@@ -38,6 +38,22 @@ data class MetaCommentItem(
     val alreadyLikedByPage: Boolean
 )
 
+data class MetaMessengerItem(
+    val messageId: String,
+    val conversationId: String,
+    val senderId: String,
+    val senderName: String,
+    val messageText: String
+)
+
+data class MetaInstagramCommentItem(
+    val commentId: String,
+    val mediaId: String,
+    val mediaCaption: String,
+    val username: String,
+    val message: String
+)
+
 class MetaGraphClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
@@ -247,6 +263,189 @@ class MetaGraphClient(
 
         val json = executeRequest(req)
         json.optString("id").ifBlank { throw IOException("Upload succeeded without returning video ID.") }
+    }
+
+    suspend fun fetchRecentMessengerMessages(
+        pageId: String,
+        pageAccessToken: String
+    ): List<MetaMessengerItem> = withContext(Dispatchers.IO) {
+        val url = "$GRAPH_BASE/$pageId/conversations".toHttpUrl().newBuilder()
+            .addQueryParameter("platform", "messenger")
+            .addQueryParameter(
+                "fields",
+                "id,participants,messages.limit(3){id,message,from,created_time}"
+            )
+            .addQueryParameter("limit", "10")
+            .addQueryParameter("access_token", pageAccessToken)
+            .build()
+
+        val root = executeGet(url.toString())
+        val convs = root.optJSONArray("data") ?: return@withContext emptyList()
+        val items = mutableListOf<MetaMessengerItem>()
+
+        for (i in 0 until convs.length()) {
+            val convObj = convs.optJSONObject(i) ?: continue
+            val convId = convObj.optString("id")
+            val messagesArr = convObj.optJSONObject("messages")?.optJSONArray("data") ?: continue
+            val latestMsg = messagesArr.optJSONObject(0) ?: continue
+            val msgId = latestMsg.optString("id")
+            val msgText = latestMsg.optString("message").trim()
+            val fromObj = latestMsg.optJSONObject("from")
+            val fromId = fromObj?.optString("id").orEmpty()
+            val fromName = fromObj?.optString("name").orEmpty().ifBlank { "Messenger User" }
+            if (msgId.isNotBlank() && msgText.isNotBlank() && fromId.isNotBlank() && fromId != pageId) {
+                items.add(
+                    MetaMessengerItem(
+                        messageId = msgId,
+                        conversationId = convId,
+                        senderId = fromId,
+                        senderName = fromName,
+                        messageText = msgText
+                    )
+                )
+            }
+        }
+        items
+    }
+
+    suspend fun sendMessengerReply(
+        pageId: String,
+        recipientPsid: String,
+        replyText: String,
+        pageAccessToken: String
+    ): String = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("recipient", JSONObject().apply { put("id", recipientPsid.trim()) })
+            put("messaging_type", "RESPONSE")
+            put("message", JSONObject().apply { put("text", replyText) })
+        }.toString()
+
+        val url = "$GRAPH_BASE/$pageId/messages".toHttpUrl().newBuilder()
+            .addQueryParameter("access_token", pageAccessToken)
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val json = executeRequest(req)
+        json.optString("message_id", recipientPsid)
+    }
+
+    suspend fun fetchRecentInstagramComments(
+        igAccountId: String,
+        igAccountName: String,
+        accessToken: String
+    ): List<MetaInstagramCommentItem> = withContext(Dispatchers.IO) {
+        val url = "$GRAPH_BASE/$igAccountId/media".toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "id,caption,comments.limit(15){id,text,username,timestamp}")
+            .addQueryParameter("limit", "8")
+            .addQueryParameter("access_token", accessToken)
+            .build()
+
+        val root = executeGet(url.toString())
+        val mediaArr = root.optJSONArray("data") ?: return@withContext emptyList()
+        val items = mutableListOf<MetaInstagramCommentItem>()
+
+        for (i in 0 until mediaArr.length()) {
+            val mediaObj = mediaArr.optJSONObject(i) ?: continue
+            val mediaId = mediaObj.optString("id")
+            val mediaCaption = mediaObj.optString("caption", "")
+            val commentsArr = mediaObj.optJSONObject("comments")?.optJSONArray("data") ?: continue
+            for (j in 0 until commentsArr.length()) {
+                val cObj = commentsArr.optJSONObject(j) ?: continue
+                val cId = cObj.optString("id")
+                val cText = cObj.optString("text").trim()
+                val username = cObj.optString("username").trim().ifBlank { "Instagram User" }
+                if (cId.isNotBlank() && cText.isNotBlank() && !username.equals(igAccountName, ignoreCase = true)) {
+                    items.add(
+                        MetaInstagramCommentItem(
+                            commentId = cId,
+                            mediaId = mediaId,
+                            mediaCaption = mediaCaption,
+                            username = username,
+                            message = cText
+                        )
+                    )
+                }
+            }
+        }
+        items
+    }
+
+    suspend fun replyToInstagramComment(
+        commentId: String,
+        replyMessage: String,
+        accessToken: String
+    ): String = withContext(Dispatchers.IO) {
+        val body = FormBody.Builder()
+            .add("message", replyMessage)
+            .add("access_token", accessToken)
+            .build()
+        val req = Request.Builder()
+            .url("$GRAPH_BASE/$commentId/replies")
+            .post(body)
+            .build()
+        val json = executeRequest(req)
+        json.optString("id", commentId)
+    }
+
+    suspend fun publishPageTextPost(
+        pageId: String,
+        pageAccessToken: String,
+        message: String,
+        linkUrl: String = ""
+    ): String = withContext(Dispatchers.IO) {
+        val builder = FormBody.Builder()
+            .add("message", message.trim())
+            .add("access_token", pageAccessToken)
+        if (linkUrl.isNotBlank()) {
+            builder.add("link", linkUrl.trim())
+        }
+        val req = Request.Builder()
+            .url("$GRAPH_BASE/$pageId/feed")
+            .post(builder.build())
+            .build()
+        val json = executeRequest(req)
+        json.optString("id").ifBlank { throw IOException("Post published without returning post ID.") }
+    }
+
+    suspend fun publishPagePhotoPost(
+        context: Context,
+        pageId: String,
+        pageAccessToken: String,
+        imageUri: Uri,
+        caption: String
+    ): String = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val fileName = resolver.query(imageUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            ?: "post_photo.jpg"
+        val mime = resolver.getType(imageUri) ?: "image/jpeg"
+
+        val streamBody = object : RequestBody() {
+            override fun contentType() = mime.toMediaType()
+            override fun writeTo(sink: BufferedSink) {
+                val input = resolver.openInputStream(imageUri)
+                    ?: throw IOException("Cannot open selected photo on device.")
+                input.use { stream -> sink.writeAll(stream.source()) }
+            }
+        }
+
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("caption", caption.trim())
+            .addFormDataPart("access_token", pageAccessToken)
+            .addFormDataPart("source", fileName, streamBody)
+            .build()
+
+        val req = Request.Builder()
+            .url("$GRAPH_BASE/$pageId/photos")
+            .post(multipart)
+            .build()
+        val json = executeRequest(req)
+        json.optString("post_id").ifBlank {
+            json.optString("id").ifBlank { throw IOException("Photo post published without returning ID.") }
+        }
     }
 
     suspend fun sendWhatsAppTextMessage(

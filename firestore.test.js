@@ -136,6 +136,8 @@ test("Owner can create, update, list, and delete profile, posts, comments, rules
       active: true,
       autoLikeEnabled: true,
       autoReplyEnabled: true,
+      messengerReplyEnabled: true,
+      autoPostEnabled: true,
       lastSyncedAtMillis: 0,
       totalRepliesSent: 0,
       createdAt: created,
@@ -145,6 +147,8 @@ test("Owner can create, update, list, and delete profile, posts, comments, rules
 
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("connected_accounts").doc("fb_123").update({
+      messengerReplyEnabled: false,
+      autoPostEnabled: true,
       totalRepliesSent: 5,
       lastSyncedAtMillis: Date.now(),
       updatedAt: updated,

@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MovieFilter
@@ -32,6 +36,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,10 +59,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.ai.configureAppCheck
+import com.example.auth.FirebaseRuntimeConfig
 import com.example.auth.onGoogleSignInClicked
+import com.example.ui.theme.EmeraldSuccess
 
 @Composable
 fun AuthScreen(
+    firebaseReady: Boolean = true,
+    onFirebaseConfigured: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -65,6 +75,25 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    val configPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            FirebaseRuntimeConfig.importFromUri(context, uri)
+                .onSuccess {
+                    configureAppCheck(context, null)
+                    errorMessage = null
+                    statusMessage = "Firebase config loaded. Tap Sign in with Google!"
+                    onFirebaseConfigured()
+                }
+                .onFailure { err ->
+                    statusMessage = null
+                    errorMessage = err.localizedMessage ?: "Invalid google-services.json file."
+                }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -162,6 +191,59 @@ fun AuthScreen(
                 title = "Cloud Sync",
                 subtitle = "Secured with Google Sign-In & App Check."
             )
+
+            if (!firebaseReady) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Firebase Config Needed",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "This APK lacks google-services.json. Download the full APK from AI Studio (Generate APK) or import google-services.json below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = { configPickerLauncher.launch(arrayOf("application/json", "*/*")) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("import_google_services_button")
+                        ) {
+                            Icon(Icons.Filled.FileOpen, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Import google-services.json")
+                        }
+                    }
+                }
+            }
+
+            if (!statusMessage.isNullOrBlank()) {
+                Surface(
+                    color = EmeraldSuccess.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = statusMessage!!,
+                        color = EmeraldSuccess,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
 
             if (!errorMessage.isNullOrBlank()) {
                 Surface(

@@ -239,6 +239,8 @@ class CreatorRepository(
                         "active" to true,
                         "autoLikeEnabled" to true,
                         "autoReplyEnabled" to true,
+                        "messengerReplyEnabled" to true,
+                        "autoPostEnabled" to true,
                         "lastSyncedAtMillis" to 0L,
                         "totalRepliesSent" to 0L,
                         "createdAt" to FieldValue.serverTimestamp(),
@@ -260,7 +262,9 @@ class CreatorRepository(
         accountId: String,
         active: Boolean? = null,
         autoLikeEnabled: Boolean? = null,
-        autoReplyEnabled: Boolean? = null
+        autoReplyEnabled: Boolean? = null,
+        messengerReplyEnabled: Boolean? = null,
+        autoPostEnabled: Boolean? = null
     ): Result<Unit> {
         val path = "users/$userId/connected_accounts/$accountId"
         return try {
@@ -271,6 +275,8 @@ class CreatorRepository(
             if (active != null) updates["active"] = active
             if (autoLikeEnabled != null) updates["autoLikeEnabled"] = autoLikeEnabled
             if (autoReplyEnabled != null) updates["autoReplyEnabled"] = autoReplyEnabled
+            if (messengerReplyEnabled != null) updates["messengerReplyEnabled"] = messengerReplyEnabled
+            if (autoPostEnabled != null) updates["autoPostEnabled"] = autoPostEnabled
             db.document(path).update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {

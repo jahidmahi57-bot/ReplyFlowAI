@@ -106,6 +106,8 @@ service cloud.firestore {
              data.active is bool &&
              data.autoLikeEnabled is bool &&
              data.autoReplyEnabled is bool &&
+             (!('messengerReplyEnabled' in data) || data.messengerReplyEnabled is bool) &&
+             (!('autoPostEnabled' in data) || data.autoPostEnabled is bool) &&
              data.lastSyncedAtMillis is int && data.lastSyncedAtMillis >= 0 &&
              data.totalRepliesSent is int && data.totalRepliesSent >= 0 && data.totalRepliesSent <= 1000000 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -134,7 +136,7 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 120 &&
              data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 40 &&
-             data.actionType is string && data.actionType in ['COMMENT_LIKED_REPLIED', 'NEGATIVE_COMMENT_REPLIED', 'COMMENT_SKIPPED', 'VIDEO_UPLOADED', 'WHATSAPP_REPLIED', 'AUTOPILOT_CYCLE', 'ERROR'] &&
+             data.actionType is string && data.actionType in ['COMMENT_LIKED_REPLIED', 'NEGATIVE_COMMENT_REPLIED', 'COMMENT_SKIPPED', 'MESSENGER_REPLIED', 'INSTAGRAM_REPLIED', 'POST_PUBLISHED', 'VIDEO_UPLOADED', 'WHATSAPP_REPLIED', 'AUTOPILOT_CYCLE', 'ERROR'] &&
              data.targetAuthor is string && data.targetAuthor.size() <= 120 &&
              data.incomingText is string && data.incomingText.size() <= 1000 &&
              data.outgoingText is string && data.outgoingText.size() <= 1500 &&
@@ -245,14 +247,14 @@ service cloud.firestore {
                        isValidId(accountId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'platform', 'accountName', 'externalAccountId', 'accessToken', 'tokenType', 'active', 'autoLikeEnabled', 'autoReplyEnabled', 'lastSyncedAtMillis', 'totalRepliesSent', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'platform', 'accountName', 'externalAccountId', 'accessToken', 'tokenType', 'active', 'autoLikeEnabled', 'autoReplyEnabled', 'lastSyncedAtMillis', 'totalRepliesSent', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'platform', 'accountName', 'externalAccountId', 'accessToken', 'tokenType', 'active', 'autoLikeEnabled', 'autoReplyEnabled', 'messengerReplyEnabled', 'autoPostEnabled', 'lastSyncedAtMillis', 'totalRepliesSent', 'createdAt', 'updatedAt']) &&
                        isValidConnectedAccount(incoming());
       allow update: if isOwner(userId) &&
                        isValidId(accountId) &&
                        isValidConnectedAccount(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['accountName', 'accessToken', 'tokenType', 'active', 'autoLikeEnabled', 'autoReplyEnabled', 'lastSyncedAtMillis', 'totalRepliesSent', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['accountName', 'accessToken', 'tokenType', 'active', 'autoLikeEnabled', 'autoReplyEnabled', 'messengerReplyEnabled', 'autoPostEnabled', 'lastSyncedAtMillis', 'totalRepliesSent', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(accountId);
     }
 

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,10 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.WifiOff
@@ -90,16 +93,21 @@ fun AutoPilotHubScreen(
     aiState: AiStatusState,
     onDiscoverPages: (appId: String, appSecret: String, token: String, onDone: () -> Unit) -> Unit,
     onAddManualAccount: (ConnectedPlatform, String, String, String, () -> Unit) -> Unit,
-    onToggleAccountFlags: (String, Boolean?, Boolean?, Boolean?) -> Unit,
+    onToggleAccountFlags: (String, Boolean?, Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
+    onActivateAllChannels: (() -> Unit) -> Unit,
     onDeleteAccount: (String) -> Unit,
     onSyncNow: () -> Unit,
     onSendWhatsAppReply: (ConnectedAccount, String, String, String, () -> Unit) -> Unit,
+    onDraftPostWithAi: (String, String, (String) -> Unit) -> Unit,
+    onPublishPagePost: (ConnectedAccount, String, String, Uri?, () -> Unit) -> Unit,
     onOpenAssistant: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showDiscoverDialog by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
+    var showPermissionsDialog by remember { mutableStateOf(false) }
+    var showQuickPostDialog by remember { mutableStateOf(false) }
     var whatsappTarget by remember { mutableStateOf<ConnectedAccount?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -368,6 +376,38 @@ fun AutoPilotHubScreen(
                         Text("Add Manual", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showPermissionsDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("open_permissions_center_button")
+                    ) {
+                        Icon(Icons.Filled.Security, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Permissions", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    OutlinedButton(
+                        onClick = { showQuickPostDialog = true },
+                        enabled = isOnline && accounts.any { it.platform == ConnectedPlatform.FACEBOOK_PAGE.name },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("open_quick_post_button")
+                    ) {
+                        Icon(Icons.Filled.Campaign, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Auto-Post", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
 
@@ -420,9 +460,11 @@ fun AutoPilotHubScreen(
                     items(accounts, key = { it.id }) { account ->
                         ConnectedAccountCard(
                             account = account,
-                            onToggleActive = { onToggleAccountFlags(account.id, it, null, null) },
-                            onToggleAutoLike = { onToggleAccountFlags(account.id, null, it, null) },
-                            onToggleAutoReply = { onToggleAccountFlags(account.id, null, null, it) },
+                            onToggleActive = { onToggleAccountFlags(account.id, it, null, null, null, null) },
+                            onToggleAutoLike = { onToggleAccountFlags(account.id, null, it, null, null, null) },
+                            onToggleAutoReply = { onToggleAccountFlags(account.id, null, null, it, null, null) },
+                            onToggleMessenger = { onToggleAccountFlags(account.id, null, null, null, it, null) },
+                            onToggleAutoPost = { onToggleAccountFlags(account.id, null, null, null, null, it) },
                             onOpenWhatsAppDesk = { whatsappTarget = account },
                             onDelete = { onDeleteAccount(account.id) }
                         )
@@ -505,6 +547,36 @@ fun AutoPilotHubScreen(
             }
         )
     }
+
+    if (showPermissionsDialog) {
+        PermissionsCenterDialog(
+            hasConnectedAccounts = accounts.isNotEmpty(),
+            isOnline = isOnline,
+            onDismiss = { showPermissionsDialog = false },
+            onActivateAllAndStart = {
+                onActivateAllChannels {
+                    startServiceWithPermission()
+                    showPermissionsDialog = false
+                }
+            }
+        )
+    }
+
+    if (showQuickPostDialog) {
+        val fbPages = accounts.filter { it.platform == ConnectedPlatform.FACEBOOK_PAGE.name }
+        QuickPagePostDialog(
+            fbPages = fbPages,
+            isBusy = aiState.isAutomationBusy,
+            isOnline = isOnline,
+            onDismiss = { showQuickPostDialog = false },
+            onDraftWithAi = onDraftPostWithAi,
+            onPublishPost = { target, message, link, imageUri ->
+                onPublishPagePost(target, message, link, imageUri) {
+                    showQuickPostDialog = false
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -545,6 +617,8 @@ private fun ConnectedAccountCard(
     onToggleActive: (Boolean) -> Unit,
     onToggleAutoLike: (Boolean) -> Unit,
     onToggleAutoReply: (Boolean) -> Unit,
+    onToggleMessenger: (Boolean) -> Unit,
+    onToggleAutoPost: (Boolean) -> Unit,
     onOpenWhatsAppDesk: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -634,28 +708,64 @@ private fun ConnectedAccountCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("WhatsApp AI Reply")
                 }
+            } else if (platform == ConnectedPlatform.FACEBOOK_PAGE) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Auto-Like", style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Switch(
+                                checked = account.autoLikeEnabled,
+                                onCheckedChange = onToggleAutoLike
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Comments", style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Switch(
+                                checked = account.autoReplyEnabled,
+                                onCheckedChange = onToggleAutoReply
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Messenger", style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Switch(
+                                checked = account.messengerReplyEnabled,
+                                onCheckedChange = onToggleMessenger
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Auto-Post", style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Switch(
+                                checked = account.autoPostEnabled,
+                                onCheckedChange = onToggleAutoPost
+                            )
+                        }
+                    }
+                }
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Auto-Like", style = MaterialTheme.typography.labelMedium)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Switch(
-                            checked = account.autoLikeEnabled,
-                            onCheckedChange = onToggleAutoLike
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Auto-Reply", style = MaterialTheme.typography.labelMedium)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Switch(
-                            checked = account.autoReplyEnabled,
-                            onCheckedChange = onToggleAutoReply
-                        )
-                    }
+                    Text("Auto-Reply Comments", style = MaterialTheme.typography.labelMedium)
+                    Switch(
+                        checked = account.autoReplyEnabled,
+                        onCheckedChange = onToggleAutoReply
+                    )
                 }
             }
         }
@@ -668,6 +778,9 @@ private fun ActivityLogCard(log: ActivityLog) {
     val badgeColor = when (action) {
         ActivityActionType.COMMENT_LIKED_REPLIED -> EmeraldSuccess
         ActivityActionType.NEGATIVE_COMMENT_REPLIED -> AmberGold
+        ActivityActionType.MESSENGER_REPLIED -> MaterialTheme.colorScheme.primary
+        ActivityActionType.INSTAGRAM_REPLIED -> EmeraldSuccess
+        ActivityActionType.POST_PUBLISHED -> MaterialTheme.colorScheme.primary
         ActivityActionType.VIDEO_UPLOADED -> MaterialTheme.colorScheme.primary
         ActivityActionType.WHATSAPP_REPLIED -> EmeraldSuccess
         ActivityActionType.ERROR -> RoseAlert
